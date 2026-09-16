@@ -546,6 +546,13 @@ input[type='range'] {
   color: rgba(255, 255, 255, 0.4);
 }
 
+.playback-note {
+  margin: 12px 2px 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.42);
+}
+
 .album-grid {
   display: flex;
   flex-wrap: wrap;

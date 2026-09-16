@@ -286,6 +286,37 @@
     }
   </section>
 
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title">Other apps</div>
+      @if (!audio.canConfigureAudioSession()) {
+        <div class="card-sub">Safari / iOS only</div>
+      }
+    </div>
+    <div class="seg">
+      <button
+        class="seg-btn"
+        [class.active]="audio.mixWithOtherApps()"
+        (click)="audio.setMixWithOtherApps(true)"
+      >mix</button>
+      <button
+        class="seg-btn"
+        [class.active]="!audio.mixWithOtherApps()"
+        (click)="audio.setMixWithOtherApps(false)"
+      >solo</button>
+    </div>
+    <p class="playback-note">
+      @if (audio.mixWithOtherApps()) {
+        Plays alongside Apple Music, Spotify and other apps. The screen stays awake
+        while playing; iOS pauses the tone when you lock the screen or switch apps,
+        and it picks back up when you return. Follows the ring/silent switch.
+      } @else {
+        Keeps playing with the screen locked, with lock-screen controls, but iOS
+        stops it as soon as another app starts playing audio.
+      }
+    </p>
+  </section>
+
   </div>
 
   <footer class="foot">
