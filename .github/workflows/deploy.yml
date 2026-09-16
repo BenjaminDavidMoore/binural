@@ -1,50 +1,85 @@
-name: Deploy to GitHub Pages
+name: UI — Build, Push to GHCR, Update GitOps
+
+# Same shape as form-calc-client and Atlas: build, push the image to GHCR,
+# then bump the tag in the homelab-gitops repo. Argo CD deploys whatever tag it
+# finds there — this workflow never touches the cluster. (This replaced the
+# GitHub Pages deploy; the app now lives at https://ive-ben.cloud/binural.)
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  IMAGE: ghcr.io/benjamindavidmoore/binural-ui
 
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
-
       - run: npm ci
+      - run: npm run build
 
-      - run: npm run build -- --base-href=/Binaural/
-
-      - name: Add SPA 404 fallback
-        run: cp dist/binaural/browser/index.html dist/binaural/browser/404.html
-
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: dist/binaural/browser
-
-  deploy:
-    needs: build
+  build-and-push:
+    needs: build-and-test
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  update-gitops:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    # Every product's workflow writes to the same repo. Serialising them here
+    # stops two pushes racing.
+    concurrency:
+      group: homelab-gitops-update
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: BenjaminDavidMoore/homelab-gitops
+          token: ${{ secrets.GITOPS_PAT }}
+          path: gitops
+
+      - name: Bump ui image tag
+        working-directory: gitops
+        run: |
+          yq -i '.images.ui.tag = "sha-${{ github.sha }}"' binural/values.yaml
+
+      - name: Commit and push
+        working-directory: gitops
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add binural/values.yaml
+          git diff --staged --quiet && echo "no change" && exit 0
+          git commit -m "binural-ui -> sha-${{ github.sha }}"
+          for i in 1 2 3; do
+            git push && exit 0
+            echo "push failed, rebasing and retrying ($i/3)"
+            git pull --rebase
+          done
+          exit 1
