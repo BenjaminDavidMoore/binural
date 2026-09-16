@@ -56,7 +56,44 @@ The workflow's last job needs a `GITOPS_PAT` repository secret (a PAT with
 write access to homelab-gitops), and the `binural` namespace on the cluster
 needs the usual `ghcr-pull` registry secret.
 
-## iOS audio notes
+## iOS app (`ios/`)
+
+The native app is the way to use this on an iPhone. It is SwiftUI + AVAudioEngine,
+iOS 26+, built the same way as Tin and Repetition:
+
+```bash
+open ios/Binaural.xcodeproj
+# or
+cd ios
+xcodebuild -project Binaural.xcodeproj -scheme Binaural -destination 'platform=iOS Simulator,name=iPhone 17' build
+xcodebuild -project Binaural.xcodeproj -scheme Binaural -destination 'platform=iOS Simulator,name=iPhone 17' test
+```
+
+Set your signing team on the `Binaural` target if it isn't picked up (bundle id
+`com.benmoore.binaural`). No capabilities beyond the `audio` background mode,
+which lives in `ios/Config/Binaural-Info.plist`.
+
+Why native: the audio session is `.playback` with `.mixWithOthers`, so the tone
+keeps rendering with the screen locked *and* plays under Apple Music or Spotify
+instead of interrupting it. WebKit never combines those two (see below), which
+is the wall the PWA hit. The "Other apps" card can flip to *solo*, which drops
+`.mixWithOthers` in exchange for lock-screen Now Playing controls.
+
+```
+ios/Binaural/App      entry point
+ios/Binaural/Audio    BinauralEngine (state + AVAudioEngine graph + session handling),
+                      ToneSynth (additive L/R oscillators, band-limited), NoiseSynth,
+                      MusicPlayer (AVPlayer streaming for the ambient albums), HarmonicTable
+ios/Binaural/Models   waveform/mode types, presets, albums, FAQ + explainer copy (ported from src/)
+ios/Binaural/Design   palette, cards, segmented control, buttons
+ios/Binaural/Views    Root, Hero (L / beat / R), Ambient, Waveform, Other apps, sheets, visualizer
+ios/BinauralTests     frequency rules, harmonic tables, presets (Swift Testing)
+ios/Tools             make_icon.swift renders the app icon from the favicon design
+```
+
+The web app in `src/` is unchanged and still deploys to the homelab.
+
+## iOS audio notes (web app)
 
 Playback uses plain `<audio>` elements fed by pre-rendered WAV blobs (not a live
 `AudioContext` graph), because WebKit suspends Web Audio when the PWA is
